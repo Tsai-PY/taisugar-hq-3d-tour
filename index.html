@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>台灣糖業股份有限公司（台糖總公司）BlenderGIS 3D 立體園區導覽系統</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- Loading Overlay -->
+  <div id="loading-screen" role="status" aria-live="polite">
+    <div class="spinner" aria-hidden="true"></div>
+    <p style="font-size:18px;font-weight:700;">正在載入台糖總公司 3D GIS 園區場景…</p>
+    <p style="font-size:12.5px;color:#cbd5e1;">BlenderGIS UTM Zone 51N 投影・OpenStreetMap 街廓・Copernicus/SRTM DEM・Google Z18 衛星影像</p>
+  </div>
+
+  <!-- Primary Viewport -->
+  <main aria-label="台糖總公司 3D 立體園區導覽畫布">
+    <div id="canvas-container"></div>
+  </main>
+
+  <!-- Top HUD -->
+  <header class="hud-header">
+    <div class="brand-card">
+      <div class="brand-logo" aria-hidden="true">台糖</div>
+      <div class="brand-title">
+        <h1>台灣糖業股份有限公司・台糖總公司 3D 立體園區導覽</h1>
+        <p>臺南市東區生產路68號 — 總管理處 ✕ 生產路 ✕ 台糖研究所（北區・東北行政區・東南溫室網室區）</p>
+      </div>
+      <div class="gis-badges">
+        <span class="badge">BlenderGIS</span>
+        <span class="badge teal">Google Satellite Z18</span>
+        <span class="badge amber">OSM + DEM 21–32m</span>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="telemetry-pill" id="telemetry-pill" aria-label="即時地理座標與海拔高程">
+        <span>座標 <strong id="tel-coord">22.9634°N, 120.2210°E</strong></span>
+        <span>高程 <strong id="tel-elev">26.0 m</strong></span>
+      </div>
+      <button type="button" class="icon-btn" id="btn-toggle-sidebar" aria-expanded="true" aria-controls="sidebar">☰ 導覽面板</button>
+      <button type="button" class="icon-btn" id="btn-open-map">🗺️ 官方平面圖原圖</button>
+    </div>
+  </header>
+
+  <!-- Left Collapsible Sidebar -->
+  <aside class="sidebar" id="sidebar" aria-label="園區導覽側邊欄">
+    <div class="sidebar-tabs" role="tablist" aria-label="導覽功能分頁">
+      <button type="button" class="tab-btn active" role="tab" id="tab-btn-buildings" aria-selected="true" aria-controls="tab-buildings" data-tab="buildings">🏢 館舍</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-btn-highlights" aria-selected="false" aria-controls="tab-highlights" data-tab="highlights">🌟 亮點</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-btn-routing" aria-selected="false" aria-controls="tab-routing" data-tab="routing">🧭 導航</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-btn-gis" aria-selected="false" aria-controls="tab-gis" data-tab="gis">🗺️ GIS圖層</button>
+    </div>
+
+    <div class="sidebar-body">
+      <!-- Tab 1: Buildings & Facilities -->
+      <section class="tab-panel active" role="tabpanel" id="tab-buildings" aria-labelledby="tab-btn-buildings">
+        <search>
+          <label for="building-search" class="visually-hidden">搜尋台糖總公司與研究所館舍設施</label>
+          <input type="search" class="search-box" id="building-search" placeholder="搜尋博物館、溫室、網室、蘭花展售室、台酵、福利社…" />
+        </search>
+        <div id="building-list"></div>
+      </section>
+
+      <!-- Tab 2: 12 Campus Highlights -->
+      <section class="tab-panel" role="tabpanel" id="tab-highlights" aria-labelledby="tab-btn-highlights">
+        <div style="padding:9px 11px;border-radius:10px;background:rgba(45,212,191,0.12);border:1px solid rgba(45,212,191,0.32);font-size:12px;line-height:1.55;margin-bottom:10px;color:#ccfbf1;">
+          依官方<strong>「台糖總公司平面圖」</strong>彙整四大園區 12 處精選導覽亮點，支援一鍵飛覽與全區自動巡禮。
+        </div>
+        <button type="button" class="primary-btn" id="btn-start-auto-tour" style="width:100%;margin-bottom:10px;">🐾 啟動台糖園區自動飛覽導覽</button>
+        <div id="highlight-list"></div>
+      </section>
+
+      <!-- Tab 3: Dijkstra Route Planner -->
+      <section class="tab-panel" role="tabpanel" id="tab-routing" aria-labelledby="tab-btn-routing">
+        <div class="route-form">
+          <label for="route-from">起點 (Start)</label>
+          <select class="route-select" id="route-from"></select>
+
+          <label for="route-to">終點 (Destination)</label>
+          <select class="route-select" id="route-to"></select>
+
+          <div style="display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:4px;">
+            <button type="button" class="primary-btn" id="btn-calc-route">🧭 規劃 3D 步行／單車路線</button>
+            <button type="button" class="secondary-btn" id="btn-clear-route">清除</button>
+          </div>
+        </div>
+
+        <div class="route-summary" id="route-summary" style="display:none;" aria-live="polite"></div>
+
+        <div class="zone-heading" style="margin-top:14px;">⭐ 熱門推薦導覽路線</div>
+        <div class="preset-grid" id="route-presets"></div>
+      </section>
+
+      <!-- Tab 4: BlenderGIS Layers & Lighting -->
+      <section class="tab-panel" role="tabpanel" id="tab-gis" aria-labelledby="tab-btn-gis">
+        <div class="zone-heading">☀️ 天候與日照模式</div>
+        <div class="lighting-btns">
+          <button type="button" class="secondary-btn lighting-btn active" data-light="day" aria-pressed="true">☀️ 日間</button>
+          <button type="button" class="secondary-btn lighting-btn" data-light="sunset" aria-pressed="false">🌇 府城夕陽</button>
+          <button type="button" class="secondary-btn lighting-btn" data-light="night" aria-pressed="false">🌙 夜間燈景</button>
+        </div>
+
+        <div class="zone-heading">⛰️ BlenderGIS DEM 地形高程</div>
+        <div class="slider-group">
+          <label for="dem-scale-slider">
+            <span>地形垂直誇張倍數 (DEM Scale)</span>
+            <strong id="dem-scale-val">1.0x</strong>
+          </label>
+          <input type="range" id="dem-scale-slider" min="0" max="3" step="0.2" value="1" />
+        </div>
+
+        <div class="zone-heading">🗂️ 開放資料圖層切換</div>
+        <label class="layer-row" for="lyr-satellite"><span>🛰️ Google 衛星正射影像底圖</span><input type="checkbox" id="lyr-satellite" checked /></label>
+        <label class="layer-row" for="lyr-bld-sat"><span>🏗️ 3D 建物貼合衛星影像（屋頂＋立面）</span><input type="checkbox" id="lyr-bld-sat" checked /></label>
+        <label class="layer-row" for="lyr-campus"><span>🏢 台糖園區館舍與溫室／網室群</span><input type="checkbox" id="lyr-campus" checked /></label>
+        <label class="layer-row" for="lyr-context"><span>🏙️ 臺南東區周邊街廓 (OSM Context)</span><input type="checkbox" id="lyr-context" checked /></label>
+        <label class="layer-row" for="lyr-lawns"><span>🌿 大草坪與網球／籃球場設施</span><input type="checkbox" id="lyr-lawns" checked /></label>
+        <label class="layer-row" for="lyr-labels"><span>🏷️ 3D 館舍與設施標籤</span><input type="checkbox" id="lyr-labels" checked /></label>
+        <label class="layer-row" for="lyr-highlights"><span>🌟 12 處精選亮點定位標記</span><input type="checkbox" id="lyr-highlights" checked /></label>
+        <label class="layer-row" for="lyr-traffic"><span>🚗 生產路東西向即時模擬車流</span><input type="checkbox" id="lyr-traffic" checked /></label>
+        <label class="layer-row" for="lyr-poi"><span>🅿️ 停車場・YouBike 2.0・公車站</span><input type="checkbox" id="lyr-poi" checked /></label>
+
+        <div style="margin-top:10px;padding:10px;border-radius:10px;background:rgba(45,212,191,0.1);border:1px solid rgba(45,212,191,0.28);font-size:11.5px;line-height:1.55;color:#cbd5e1;">
+          <strong>BlenderGIS 整合說明：</strong><br />
+          本場景透過 <code>gis_pipeline/fetch_taisugar_gis.py</code> 呼叫 BlenderGIS <code>core.proj.utm</code> 轉換座標，並附帶 <code>blender/build_taisugar_campus_blender.py</code> 可於 Blender 重建 `.blend` 與 `.glb` 3D 模型。
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Right Info Card -->
+  <section class="info-card" id="info-card" aria-live="polite" aria-label="選取館舍詳細資訊">
+    <div class="info-header">
+      <div>
+        <div class="info-title" id="info-title">建築名稱</div>
+        <div class="info-subtitle" id="info-subtitle">English Name</div>
+      </div>
+      <button type="button" class="close-btn" id="btn-close-info" aria-label="關閉資訊卡">×</button>
+    </div>
+    <p class="info-desc" id="info-desc"></p>
+    <div class="info-specs" id="info-specs"></div>
+    <div class="info-actions">
+      <button type="button" class="primary-btn" id="btn-info-fly">📍 拉近檢視</button>
+      <button type="button" class="secondary-btn" id="btn-info-route">🧭 導航至此</button>
+    </div>
+  </section>
+
+  <!-- Virtual D-Pad (Visible in Walk / Bike Mode) -->
+  <div class="dpad-overlay" id="dpad-overlay" aria-label="第一人稱虛擬方向控制器">
+    <div class="dpad-row">
+      <button type="button" class="dpad-btn" data-dir="forward" aria-label="前進">▲</button>
+    </div>
+    <div class="dpad-row">
+      <button type="button" class="dpad-btn" data-dir="left" aria-label="左轉">◀</button>
+      <button type="button" class="dpad-btn" data-dir="backward" aria-label="後退">▼</button>
+      <button type="button" class="dpad-btn" data-dir="right" aria-label="右轉">▶</button>
+    </div>
+    <div class="dpad-hint" id="dpad-hint">WASD / 方向鍵移動・拖曳環視</div>
+  </div>
+
+  <!-- Mini-Map Bottom Right -->
+  <div class="minimap-box" aria-label="園區 2D 衛星迷你導覽圖">
+    <div class="minimap-header">
+      <span>🧭 衛星迷你導覽圖（點擊傳送）</span>
+      <span style="color:#2dd4bf;">N ↑</span>
+    </div>
+    <canvas id="minimap-canvas" width="236" height="152"></canvas>
+  </div>
+
+  <!-- Bottom Mode & Quick-View Bar -->
+  <nav class="bottom-bar" aria-label="視角與移動模式工具列">
+    <button type="button" class="mode-btn active" data-mode="orbit" aria-pressed="true">🦅 空拍鳥瞰</button>
+    <button type="button" class="mode-btn" data-mode="walk" aria-pressed="false">🚶 第一人稱漫步</button>
+    <button type="button" class="mode-btn" data-mode="bike" aria-pressed="false">🚲 園區單車</button>
+    <button type="button" class="mode-btn" id="btn-auto-tour" aria-pressed="false">🐾 自動導覽</button>
+    <div class="bar-divider" aria-hidden="true"></div>
+    <button type="button" class="mode-btn" data-view="overview">🗺️ 全區總覽</button>
+    <button type="button" class="mode-btn" data-view="hq_west">🏛️ 總管理處</button>
+    <button type="button" class="mode-btn" data-view="north_rd">🔬 北區研發</button>
+    <button type="button" class="mode-btn" data-view="ri_admin">🌸 蘭花與行政</button>
+    <button type="button" class="mode-btn" data-view="ri_rd">🌱 溫室網室群</button>
+  </nav>
+
+  <!-- Native HTML Dialog for Official Reference Map -->
+  <dialog class="map-dialog" id="map-dialog" closedby="any" aria-labelledby="map-dialog-title">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+      <h1 id="map-dialog-title" style="font-size:16px;">🗺️ 台灣糖業股份有限公司（台糖總公司）園區平面圖（官方原圖對照）</h1>
+      <form method="dialog">
+        <button type="submit" class="close-btn" aria-label="關閉平面圖視窗" autofocus>×</button>
+      </form>
+    </div>
+    <img src="assets/maps/taisugar_hq_map.jpg" alt="台灣糖業股份有限公司台糖總公司園區官方平面配置圖" />
+  </dialog>
+
+  <!-- Core Scripts (100% Local & Zero-CORS) -->
+  <script src="libs/three.min.js"></script>
+  <script src="libs/OrbitControls.js"></script>
+  <script src="libs/tween.umd.js"></script>
+  <script src="data/taisugar_campus_bundle.js"></script>
+  <script src="js/scene_builder.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
