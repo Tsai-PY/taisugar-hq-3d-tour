@@ -61,7 +61,7 @@ def make_material(name: str, rgba, roughness: float = 0.65, metallic: float = 0.
     return mat
 
 
-def sample_dem(dem: dict, bounds: dict, x: float, z: float, exag: float = 0.45) -> float:
+def sample_dem(dem: dict, bounds: dict, x: float, z: float, exag: float = 1.0) -> float:
     cols = dem["cols"]
     rows = dem["rows"]
     elevs = dem["elevations"]
@@ -99,7 +99,7 @@ def build_dem_terrain(dem: dict, bounds: dict, col):
         y_bl = -z_three
         for c in range(cols):
             x_bl = bounds["min_x"] + (bounds["max_x"] - bounds["min_x"]) * (c / (cols - 1))
-            z_bl = (elevs[r * cols + c] - min_el) * 0.45
+            z_bl = (elevs[r * cols + c] - min_el) * 1.0
             row_v.append(bm.verts.new((x_bl, y_bl, z_bl)))
         verts_grid.append(row_v)
 

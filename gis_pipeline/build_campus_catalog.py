@@ -18,11 +18,13 @@ Outputs:
 """
 
 import json
+import math
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 GIS_PATH = DATA_DIR / "taisugar_gis_data.json"
+DXF_PATH = DATA_DIR / "dxf_highres.json"
 
 # Active clip bounds in local meters (matching 1400m x 1100m Google Satellite terrain)
 CLIP_X = (-680.0, 680.0)
@@ -1001,8 +1003,39 @@ def clip_polyline(pts):
     return [p for p in pts if in_bounds(p[0], p[1])]
 
 
+def point_in_poly(x: float, z: float, poly) -> bool:
+    inside = False
+    n = len(poly)
+    if n < 3:
+        return False
+    j = n - 1
+    for i in range(n):
+        xi, zi = poly[i][0], poly[i][1]
+        xj, zj = poly[j][0], poly[j][1]
+        if ((zi > z) != (zj > z)) and (x < (xj - xi) * (z - zi) / ((zj - zi) + 1e-12) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def poly_bbox(poly):
+    xs = [p[0] for p in poly]
+    zs = [p[1] for p in poly]
+    return min(xs), max(xs), min(zs), max(zs)
+
+
+def bboxes_overlap(b1, b2, pad: float = -1.5) -> bool:
+    return not (
+        b1[1] + pad < b2[0]
+        or b2[1] + pad < b1[0]
+        or b1[3] + pad < b2[2]
+        or b2[3] + pad < b1[2]
+    )
+
+
 def main():
     gis = json.loads(GIS_PATH.read_text(encoding="utf-8"))
+    dxf = json.loads(DXF_PATH.read_text(encoding="utf-8")) if DXF_PATH.exists() else None
 
     # 1. Enrich & filter OSM buildings
     buildings = []
@@ -1020,10 +1053,10 @@ def main():
                 "style": "standard",
                 "fixed_wall_color": False,
                 "is_campus": True,
+                "source": "OSM + 官方平面圖",
             })
             continue
 
-        # Surrounding Tainan East District urban context (OSM)
         name = b.get("name", "").strip()
         is_near = (-420 <= cx <= 520 and -360 <= cz <= 360)
         b_height = min(56.0, float(b.get("height", 14.0)))
@@ -1042,33 +1075,189 @@ def main():
             "style": "standard",
             "desc": "透過 OpenStreetMap 開放資料匯入之臺南市東區生產路與南臺南副都心周邊建築量體，提供真實地理空間脈絡。",
             "is_campus": False,
+            "source": "OSM",
         })
 
     # 2. Append curated buildings from Official Map & Satellite footprints
     for eb in EXTRA_CAMPUS_BUILDINGS:
-        buildings.append(eb)
+        buildings.append({**eb, "source": "官方平面圖 + Google Z18"})
 
-    # 3. Filter roads & railways
+    # 2b. Fuse High-Precision DXF Buildings (Overture Maps 2026)
+    dxf_upgraded = 0
+    dxf_campus_added = 0
+    dxf_context_added = 0
+    if dxf is not None:
+        # Step A: Upgrade curated campus buildings (non-greenhouse/nethouse) with exact DXF polygons when closely matched
+        used_dxf = set()
+        for b in buildings:
+            if not b["is_campus"] or b.get("style") in ("greenhouse", "nethouse", "orchid_hall"):
+                continue
+            bx, bz = b["centroid"]
+            bb = poly_bbox(b["polygon"])
+            bw, bd = bb[1] - bb[0], bb[3] - bb[2]
+            best_idx = None
+            best_d = 15.0
+            for idx, db in enumerate(dxf["buildings"]):
+                if idx in used_dxf:
+                    continue
+                dx, dz = db["centroid"]
+                d = math.hypot(dx - bx, dz - bz)
+                if d < best_d and db["width"] > 4.0 and db["depth"] > 4.0:
+                    # Only replace hand-drawn rectangles (osm_id < 0) when size is comparable
+                    if b["osm_id"] < 0 and abs(db["width"] - bw) < max(16.0, bw * 0.55) and abs(db["depth"] - bd) < max(16.0, bd * 0.55):
+                        best_d = d
+                        best_idx = idx
+                    elif b["osm_id"] > 0 and d < 12.0:
+                        used_dxf.add(idx)
+                        b["source"] = "OSM + DXF (Overture 2026)"
+                        if db.get("area_m2"):
+                            b["area_m2"] = db["area_m2"]
+                        break
+            if best_idx is not None:
+                db = dxf["buildings"][best_idx]
+                used_dxf.add(best_idx)
+                b["polygon"] = db["polygon"]
+                b["centroid"] = db["centroid"]
+                b["area_m2"] = db.get("area_m2", 0.0)
+                b["source"] = "DXF (Overture 2026) + 官方平面圖"
+                dxf_upgraded += 1
+
+        # Precompute bboxes of all existing buildings & courts for overlap check
+        existing_boxes = [poly_bbox(b["polygon"]) for b in buildings]
+        court_boxes = [poly_bbox(c["polygon"]) for c in CAMPUS_COURTS]
+
+        # Step B: Add new detailed DXF buildings (inside campus as detailed annexes, outside as high-precision urban context)
+        for idx, db in enumerate(dxf["buildings"]):
+            if idx in used_dxf:
+                continue
+            dx, dz = db["centroid"]
+            if not in_bounds(dx, dz):
+                continue
+            dbox = poly_bbox(db["polygon"])
+            # Skip if overlapping an existing building or sports court
+            if any(bboxes_overlap(dbox, eb, pad=-1.0) for eb in existing_boxes):
+                continue
+            if any(bboxes_overlap(dbox, cb, pad=0.5) for cb in court_boxes):
+                continue
+
+            in_campus_rect = (-115 <= dx <= 425 and -315 <= dz <= 135)
+            # Exclude north-east non-campus block (north of Shengchan Rd & east of X=100)
+            is_campus_dxf = in_campus_rect and not (dz < -170 and dx > 102)
+            if is_campus_dxf:
+                # Determine zone
+                if dz < -165:
+                    z_key, z_lbl = "north_rd", "北側・研究所研發部門（北區）"
+                elif dx > 212 and dz < -60:
+                    z_key, z_lbl = "ri_admin", "研究所行政部門（東北區）"
+                elif dx > 212:
+                    z_key, z_lbl = "ri_rd", "研究所研發部門（東南區）"
+                else:
+                    z_key, z_lbl = "hq_west", "台糖公司總管理處（西側大區）"
+
+                dxf_campus_added += 1
+                buildings.append({
+                    "osm_id": -2000 - idx,
+                    "name": f"園區附屬館舍 DXF-{dxf_campus_added:02d}",
+                    "code": f"D{dxf_campus_added:02d}",
+                    "en": "Campus Annex Building (DXF Overture 2026)",
+                    "zone": z_key,
+                    "zone_label": z_lbl,
+                    "category": "facility",
+                    "floors": f"約 {max(1, round(db['height'] / 3.5))} 層",
+                    "height": max(5.5, min(14.0, db["height"])),
+                    "area_m2": db.get("area_m2", 0.0),
+                    "color": "#cbd5e1",
+                    "roof_color": "#475569",
+                    "style": "dxf_annex",
+                    "fixed_wall_color": False,
+                    "centroid": db["centroid"],
+                    "polygon": db["polygon"],
+                    "desc": f"由高精度 DXF 圖資（Overture Maps 2026）匯入之園區實測附屬建物（佔地約 {db.get('area_m2', 0):.0f} m²），強化園區微尺度建築細緻度。",
+                    "is_campus": True,
+                    "is_dxf_detail": True,
+                    "source": "DXF (Overture 2026)",
+                })
+                existing_boxes.append(dbox)
+            else:
+                dxf_context_added += 1
+                h_ctx = max(6.0, min(68.0, db["height"]))
+                buildings.append({
+                    "osm_id": -5000 - idx,
+                    "name": f"周邊實測建物 (DXF-{idx})",
+                    "code": "DXF",
+                    "en": "Surrounding Building (DXF Overture 2026)",
+                    "zone": "context",
+                    "zone_label": "臺南東區周邊街廓（DXF 精測）",
+                    "category": "context",
+                    "floors": f"約 {max(1, round(h_ctx / 3.5))} 層",
+                    "height": h_ctx,
+                    "area_m2": db.get("area_m2", 0.0),
+                    "color": "#94a3b8",
+                    "roof_color": "#334155",
+                    "style": "standard",
+                    "fixed_wall_color": False,
+                    "centroid": db["centroid"],
+                    "polygon": db["polygon"],
+                    "desc": f"由高精度 DXF（Overture Maps 2026）匯入之周邊實測建築量體（高約 {h_ctx:.1f} m、面積約 {db.get('area_m2', 0):.0f} m²）。",
+                    "is_campus": False,
+                    "source": "DXF (Overture 2026)",
+                })
+                existing_boxes.append(dbox)
+
+    # 3. Filter DXF Canopy Trees (Meta/WRI 2026) — exclude any inside building footprints or sports courts
+    trees = []
+    if dxf is not None:
+        bld_polys_boxes = [(poly_bbox(b["polygon"]), b["polygon"]) for b in buildings]
+        court_polys_boxes = [(poly_bbox(c["polygon"]), c["polygon"]) for c in CAMPUS_COURTS]
+        for tx, tz, th, tr in dxf.get("trees", []):
+            if not in_bounds(tx, tz):
+                continue
+            blocked = False
+            for (x0, x1, z0, z1), poly in bld_polys_boxes:
+                if x0 - 1.0 <= tx <= x1 + 1.0 and z0 - 1.0 <= tz <= z1 + 1.0:
+                    if point_in_poly(tx, tz, poly):
+                        blocked = True
+                        break
+            if blocked:
+                continue
+            for (x0, x1, z0, z1), poly in court_polys_boxes:
+                if x0 - 1.0 <= tx <= x1 + 1.0 and z0 - 1.0 <= tz <= z1 + 1.0:
+                    if point_in_poly(tx, tz, poly):
+                        blocked = True
+                        break
+            if not blocked:
+                trees.append([tx, tz, th, tr])
+
+    # 4. Filter roads & railways
     roads = []
     for r in gis["roads"]:
         pts = clip_polyline(r["points"])
         if len(pts) >= 2:
             roads.append({**r, "points": pts})
 
-    # 4. Filter POIs (YouBike 2.0, Bus Stops, Taisugar Ice Cream Store, Historic Station)
+    # 5. Filter POIs (YouBike 2.0, Bus Stops, Taisugar Ice Cream Store, Historic Station)
     pois = [p for p in gis["pois"] if in_bounds(p["x"], p["z"])]
 
-    # 5. Merge OSM parkings outside campus if needed, prioritizing curated campus parkings
+    # 6. Merge OSM parkings outside campus if needed, prioritizing curated campus parkings
     parkings = list(CAMPUS_PARKINGS)
     for pk in gis["parkings"]:
         px, pz = pk["centroid"]
         if in_bounds(px, pz) and not (-115 <= px <= 425 and -315 <= pz <= 135):
             parkings.append({**pk, "zone": "context"})
 
+    # Use high-precision Taiwan DTM 2024 fused grid if available
+    dem_out = dxf["dtm_grid"] if dxf is not None else gis["dem"]
+    meta_out = dict(gis["meta"])
+    if dxf is not None:
+        meta_out["sources"] = list(meta_out.get("sources", [])) + dxf["meta"]["sources"]
+        meta_out["dxf_registration_rmse_m"] = dxf["meta"]["registration_rmse_m"]
+        meta_out["dtm_tin_vertices"] = dxf["meta"]["dtm_tin_vertices"]
+
     bundle = {
-        "meta": gis["meta"],
-        "dem": gis["dem"],
+        "meta": meta_out,
+        "dem": dem_out,
         "buildings": buildings,
+        "trees": trees,
         "lawns": CAMPUS_LAWNS,
         "courts": CAMPUS_COURTS,
         "parkings": parkings,
@@ -1116,12 +1305,12 @@ def main():
     campus_cnt = sum(1 for b in buildings if b["is_campus"])
     print(
         f"[Bundle] Built {js_path.name} ({len(json_str) / 1024:.1f} KB)\n"
-        f"  Campus Buildings : {campus_cnt} (+ {len(buildings) - campus_cnt} surrounding OSM context)\n"
-        f"  Lawns            : {len(CAMPUS_LAWNS)}\n"
-        f"  Sports Courts    : {len(CAMPUS_COURTS)}\n"
-        f"  Parkings         : {len(parkings)}\n"
-        f"  Roads            : {len(roads)}\n"
-        f"  Highlight Spots  : {len(CAMPUS_HIGHLIGHTS)}\n"
+        f"  DTM Grid         : {dem_out['cols']}x{dem_out['rows']} ({dem_out['min_elevation']}m..{dem_out['max_elevation']}m)\n"
+        f"  Campus Buildings : {campus_cnt} (DXF polygon-upgraded={dxf_upgraded}, DXF new annexes={dxf_campus_added})\n"
+        f"  Context Buildings: {len(buildings) - campus_cnt} (DXF new context={dxf_context_added})\n"
+        f"  Canopy Trees     : {len(trees)} (Meta/WRI 2026 DXF)\n"
+        f"  Lawns / Courts   : {len(CAMPUS_LAWNS)} / {len(CAMPUS_COURTS)}\n"
+        f"  Parkings / Roads : {len(parkings)} / {len(roads)}\n"
         f"  Routing Nodes    : {len(ROUTING_NODES)} / Edges: {len(ROUTING_EDGES)}"
     )
 

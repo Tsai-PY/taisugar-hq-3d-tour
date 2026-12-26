@@ -354,11 +354,13 @@
       title.textContent = item.name;
       subtitle.textContent = item.en || item.zone_label;
       desc.textContent = item.desc;
+      const srcLabel = item.source || (item.osm_id > 0 ? "OSM #" + item.osm_id : "官方平面圖");
+      const areaNote = item.area_m2 ? `・${Math.round(item.area_m2)} m²` : "";
       specs.innerHTML = `
         <div class="spec-box"><span class="k">所屬園區</span><span class="v">${item.zone_label}</span></div>
-        <div class="spec-box"><span class="k">樓層／高度</span><span class="v">${item.floors} (${item.height}m)</span></div>
+        <div class="spec-box"><span class="k">樓層／高度／面積</span><span class="v">${item.floors} (${item.height}m${areaNote})</span></div>
         <div class="spec-box"><span class="k">WGS84 座標</span><span class="v">${geo.lat.toFixed(5)}°N, ${geo.lon.toFixed(5)}°E</span></div>
-        <div class="spec-box"><span class="k">DEM 海拔 / 圖資</span><span class="v">${elev} m / ${item.osm_id > 0 ? "OSM #" + item.osm_id : "官方平面圖"}</span></div>
+        <div class="spec-box"><span class="k">DTM 2024 海拔 / 圖資</span><span class="v">${elev} m / ${srcLabel}</span></div>
       `;
     } else if (kind === "lawn" || kind === "court") {
       title.textContent = item.name;
@@ -457,6 +459,7 @@
     const seen = new Set();
     DATA.buildings.forEach((b) => {
       if (!b.is_campus || seen.has(b.name)) return;
+      if (b.is_dxf_detail && !q.includes("dxf") && !q.includes("附屬")) return;
       seen.add(b.name);
       const hay = `${b.name} ${b.code} ${b.en} ${b.desc} ${b.zone_label}`.toLowerCase();
       if (q && !hay.includes(q)) return;
@@ -777,6 +780,8 @@
   const layerMap = {
     "lyr-campus": "campus",
     "lyr-context": "context",
+    "lyr-trees": "trees",
+    "lyr-contours": "contours",
     "lyr-lawns": "lawnsCourts",
     "lyr-labels": "labels",
     "lyr-highlights": "highlights",
@@ -784,10 +789,27 @@
     "lyr-poi": "poi",
   };
   Object.entries(layerMap).forEach(([elId, grpKey]) => {
-    document.getElementById(elId).addEventListener("change", (e) => {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    el.addEventListener("change", (e) => {
       builder.groups[grpKey].visible = e.target.checked;
     });
   });
+
+  // PWA Service Worker Registration & Offline Indicator
+  const offlineBanner = document.getElementById("offline-banner");
+  const syncOnlineState = () => {
+    if (offlineBanner) offlineBanner.hidden = navigator.onLine;
+  };
+  window.addEventListener("online", syncOnlineState);
+  window.addEventListener("offline", syncOnlineState);
+  syncOnlineState();
+
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    });
+  }
 
   // Keyboard & Virtual D-Pad Controls
   window.addEventListener("keydown", (e) => {

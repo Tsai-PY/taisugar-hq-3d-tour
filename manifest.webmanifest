@@ -1,0 +1,32 @@
+{
+  "name": "台灣糖業股份有限公司（台糖總公司）3D 立體園區導覽",
+  "short_name": "台糖總公司3D",
+  "description": "整合 BlenderGIS、地政司 Taiwan DTM 2024、Overture DXF 建物、Meta 樹冠林木與 Google Z18 衛星影像之台糖總公司 3D 園區導覽系統",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#059669",
+  "background_color": "#0b1120",
+  "lang": "zh-Hant",
+  "icons": [
+    {
+      "src": "assets/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -2,7 +2,14 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="台糖總公司3D" />
+  <meta name="theme-color" content="#059669" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon-180.png" />
   <title>台灣糖業股份有限公司（台糖總公司）BlenderGIS 3D 立體園區導覽系統</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
@@ -11,8 +18,9 @@
   <div id="loading-screen" role="status" aria-live="polite">
     <div class="spinner" aria-hidden="true"></div>
     <p style="font-size:18px;font-weight:700;">正在載入台糖總公司 3D GIS 園區場景…</p>
-    <p style="font-size:12.5px;color:#cbd5e1;">BlenderGIS UTM Zone 51N 投影・OpenStreetMap 街廓・Copernicus/SRTM DEM・Google Z18 衛星影像</p>
+    <p style="font-size:12.5px;color:#cbd5e1;">BlenderGIS UTM 投影・地政司 Taiwan DTM 2024・DXF Overture 2026 建物與樹冠・Google Z18 衛星影像</p>
   </div>
+  <div id="offline-banner" class="offline-banner" role="status" aria-live="polite" hidden>📡 目前處於離線模式 — 已由 PWA 本機快取載入園區場景</div>
 
   <!-- Primary Viewport -->
   <main aria-label="台糖總公司 3D 立體園區導覽畫布">
@@ -29,8 +37,8 @@
       </div>
       <div class="gis-badges">
         <span class="badge">BlenderGIS</span>
-        <span class="badge teal">Google Satellite Z18</span>
-        <span class="badge amber">OSM + DEM 21–32m</span>
+        <span class="badge teal">Taiwan DTM 2024</span>
+        <span class="badge amber">DXF 建物＋2,628 林木</span>
       </div>
     </div>
 
@@ -114,8 +122,10 @@
         <div class="zone-heading">🗂️ 開放資料圖層切換</div>
         <label class="layer-row" for="lyr-satellite"><span>🛰️ Google 衛星正射影像底圖</span><input type="checkbox" id="lyr-satellite" checked /></label>
         <label class="layer-row" for="lyr-bld-sat"><span>🏗️ 3D 建物貼合衛星影像（屋頂＋立面）</span><input type="checkbox" id="lyr-bld-sat" checked /></label>
-        <label class="layer-row" for="lyr-campus"><span>🏢 台糖園區館舍與溫室／網室群</span><input type="checkbox" id="lyr-campus" checked /></label>
-        <label class="layer-row" for="lyr-context"><span>🏙️ 臺南東區周邊街廓 (OSM Context)</span><input type="checkbox" id="lyr-context" checked /></label>
+        <label class="layer-row" for="lyr-campus"><span>🏢 台糖園區館舍與溫室／網室群 (DXF+OSM)</span><input type="checkbox" id="lyr-campus" checked /></label>
+        <label class="layer-row" for="lyr-context"><span>🏙️ 臺南東區周邊街廓 (DXF 362 棟)</span><input type="checkbox" id="lyr-context" checked /></label>
+        <label class="layer-row" for="lyr-trees"><span>🌳 DXF 實測林木植栽（2,628 株 Meta 樹冠）</span><input type="checkbox" id="lyr-trees" checked /></label>
+        <label class="layer-row" for="lyr-contours"><span>📐 台灣 DTM 2024 地形精度網格</span><input type="checkbox" id="lyr-contours" /></label>
         <label class="layer-row" for="lyr-lawns"><span>🌿 大草坪與網球／籃球場設施</span><input type="checkbox" id="lyr-lawns" checked /></label>
         <label class="layer-row" for="lyr-labels"><span>🏷️ 3D 館舍與設施標籤</span><input type="checkbox" id="lyr-labels" checked /></label>
         <label class="layer-row" for="lyr-highlights"><span>🌟 12 處精選亮點定位標記</span><input type="checkbox" id="lyr-highlights" checked /></label>
@@ -123,8 +133,8 @@
         <label class="layer-row" for="lyr-poi"><span>🅿️ 停車場・YouBike 2.0・公車站</span><input type="checkbox" id="lyr-poi" checked /></label>
 
         <div style="margin-top:10px;padding:10px;border-radius:10px;background:rgba(45,212,191,0.1);border:1px solid rgba(45,212,191,0.28);font-size:11.5px;line-height:1.55;color:#cbd5e1;">
-          <strong>BlenderGIS 整合說明：</strong><br />
-          本場景透過 <code>gis_pipeline/fetch_taisugar_gis.py</code> 呼叫 BlenderGIS <code>core.proj.utm</code> 轉換座標，並附帶 <code>blender/build_taisugar_campus_blender.py</code> 可於 Blender 重建 `.blend` 與 `.glb` 3D 模型。
+          <strong>BlenderGIS × DXF 高精度圖資說明：</strong><br />
+          整合 <code>topoexport_3D_modeling.dxf</code>（地政司 Taiwan DTM 2024，2,838 TIN 節點）與 <code>topoexport_2D_vectorial.dxf</code>（Overture 2026 建物輪廓與 Meta 2,628 株樹冠高度），經 174 棟控制建物仿射對位（RMSE 1.34m）精準融合。
         </div>
       </section>
     </div>

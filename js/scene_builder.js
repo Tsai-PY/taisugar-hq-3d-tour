@@ -21,8 +21,10 @@
 
       this.groups = {
         terrain: new THREE.Group(),
+        contours: new THREE.Group(),
         campus: new THREE.Group(),
         context: new THREE.Group(),
+        trees: new THREE.Group(),
         roads: new THREE.Group(),
         lawnsCourts: new THREE.Group(),
         highlights: new THREE.Group(),
@@ -31,6 +33,7 @@
         traffic: new THREE.Group(),
         route: new THREE.Group(),
       };
+      this.groups.contours.visible = false;
 
       Object.values(this.groups).forEach((g) => this.scene.add(g));
 
@@ -43,6 +46,10 @@
       this.windowTexCache = new Map();
       this.roofMatCache = new Map();
       this.terrainMesh = null;
+      this.contourMesh = null;
+      this.treeTrunkInst = null;
+      this.treeCrownInst = null;
+      this.treeData = [];
       this.terrainMatSat = null;
       this.terrainMatGreen = null;
       this.satTexture = null;
@@ -79,7 +86,7 @@
 
     getTerrainY(x, z) {
       const raw = this.getRawElevation(x, z);
-      return (raw - this.dem.min_elevation) * 0.45 * this.demScale;
+      return (raw - this.dem.min_elevation) * 1.0 * this.demScale;
     }
 
     /** Convert local (x, z) back to WGS84 (lat, lon) for live HUD telemetry */
@@ -95,14 +102,15 @@
       this.buildRoadsAndRail();
       this.buildLawnsAndCourts();
       this.buildBuildings();
+      this.buildDxfTrees();
       this.buildHighlights();
       this.buildGatesAndPOIs();
       this.buildShengchanTraffic();
     }
 
     buildTerrain() {
-      const segX = 84;
-      const segZ = 66;
+      const segX = 120;
+      const segZ = 96;
       const geo = new THREE.PlaneGeometry(TERRAIN_WIDTH, TERRAIN_DEPTH, segX, segZ);
       geo.rotateX(-Math.PI / 2);
 
@@ -112,19 +120,23 @@
 
       const pos = geo.attributes.position;
       const colors = new Float32Array(pos.count * 3);
-      const cLow = new THREE.Color("#4b7a4f");
-      const cMid = new THREE.Color("#5d8f54");
-      const cHigh = new THREE.Color("#73995b");
+      const cLow = new THREE.Color("#2d6a4f");
+      const cMid = new THREE.Color("#52b788");
+      const cHigh = new THREE.Color("#d9a441");
       const tmp = new THREE.Color();
 
+      const elevSpan = Math.max(0.5, this.dem.max_elevation - this.dem.min_elevation);
       for (let i = 0; i < pos.count; i++) {
         const x = pos.getX(i);
         const z = pos.getZ(i);
         pos.setY(i, this.getTerrainY(x, z));
 
-        const normH = Math.max(0, Math.min(1, (this.getRawElevation(x, z) - this.dem.min_elevation) / Math.max(1, this.dem.max_elevation - this.dem.min_elevation)));
-        tmp.copy(cLow).lerp(cMid, Math.min(1, normH * 1.4));
-        if (normH > 0.55) tmp.lerp(cHigh, (normH - 0.55) * 1.4);
+        const normH = Math.max(0, Math.min(1, (this.getRawElevation(x, z) - this.dem.min_elevation) / elevSpan));
+        if (normH < 0.55) {
+          tmp.copy(cLow).lerp(cMid, normH / 0.55);
+        } else {
+          tmp.copy(cMid).lerp(cHigh, (normH - 0.55) / 0.45);
+        }
 
         colors[i * 3] = tmp.r;
         colors[i * 3 + 1] = tmp.g;
@@ -167,6 +179,17 @@
       this.terrainMesh = new THREE.Mesh(geo, matSat);
       this.terrainMesh.receiveShadow = true;
       this.groups.terrain.add(this.terrainMesh);
+
+      // High-precision Taiwan DTM 2024 Wireframe & Elevation Mesh Overlay (toggleable)
+      const contourMat = new THREE.MeshBasicMaterial({
+        color: 0x2dd4bf,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.32,
+      });
+      this.contourMesh = new THREE.Mesh(geo, contourMat);
+      this.contourMesh.position.y = 0.25;
+      this.groups.contours.add(this.contourMesh);
 
       const grid = new THREE.GridHelper(1400, 28, 0x2dd4bf, 0x1e293b);
       grid.position.set(offsetX, -0.25, offsetZ);
@@ -273,6 +296,7 @@
       this.demAnchoredObjects.forEach((item) => {
         item.obj.position.y = this.getTerrainY(item.x, item.z) + item.yOffset;
       });
+      this.updateDxfTreesElevation();
     }
 
     createWindowTexture(baseHex, isNight = false) {
@@ -584,6 +608,16 @@
           mesh.receiveShadow = true;
           mesh.userData = { kind: "building", data: b };
 
+          // Crisp architectural roof edge lines on campus buildings
+          if (b.is_campus) {
+            const edges = new THREE.EdgesGeometry(extrudeGeo, 28);
+            const rim = new THREE.LineSegments(
+              edges,
+              new THREE.LineBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.24 })
+            );
+            mesh.add(rim);
+          }
+
           const targetGroup = b.is_campus ? this.groups.campus : this.groups.context;
           targetGroup.add(mesh);
           this.clickableMeshes.push(mesh);
@@ -605,8 +639,8 @@
           this.demAnchoredObjects.push({ obj: ring, x: cx, z: cz, yOffset: 0.4 });
         }
 
-        // Floating 3D label for key campus buildings
-        if (b.is_campus && !labeledNames.has(b.name)) {
+        // Floating 3D label for key named campus buildings (skip auto-numbered DXF micro-annexes to avoid clutter)
+        if (b.is_campus && !b.is_dxf_detail && !labeledNames.has(b.name)) {
           labeledNames.add(b.name);
           const border = zoneBorderColors[b.zone] || "#38bdf8";
           const shortName = b.name.replace("（", "・").replace("）", "");
@@ -616,6 +650,89 @@
           this.demAnchoredObjects.push({ obj: sprite, x: cx, z: cz, yOffset: height + 7.9 });
         }
       });
+    }
+
+    /** Render 2,628 Meta/WRI 2026 DXF Canopy Trees using 2 GPU InstancedMesh draw calls */
+    buildDxfTrees() {
+      const trees = DATA.trees || [];
+      if (!trees.length || typeof THREE.InstancedMesh !== "function") return;
+      this.treeData = trees;
+
+      const count = trees.length;
+      const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 1.0, 5);
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4f35, roughness: 0.92 });
+      const crownGeo = new THREE.DodecahedronGeometry(1.0, 0);
+      const crownMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84, metalness: 0.02 });
+
+      const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
+      const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, count);
+      trunkInst.castShadow = false;
+      trunkInst.receiveShadow = true;
+      crownInst.castShadow = true;
+      crownInst.receiveShadow = true;
+
+      const palette = [
+        new THREE.Color("#2d6a4f"),
+        new THREE.Color("#40916c"),
+        new THREE.Color("#52b788"),
+        new THREE.Color("#3a7d44"),
+        new THREE.Color("#4d7c0f"),
+      ];
+
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < count; i++) {
+        const [x, z, h, r] = trees[i];
+        const y = this.getTerrainY(x, z);
+        const trunkH = Math.max(1.4, h * 0.44);
+        const crownR = Math.max(1.4, r * 0.82);
+        const crownY = y + trunkH + crownR * 0.62;
+
+        dummy.position.set(x, y + trunkH * 0.5, z);
+        dummy.scale.set(1, trunkH, 1);
+        dummy.rotation.set(0, (i * 1.37) % (Math.PI * 2), 0);
+        dummy.updateMatrix();
+        trunkInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(x, crownY, z);
+        dummy.scale.set(crownR, crownR * 0.88, crownR);
+        dummy.updateMatrix();
+        crownInst.setMatrixAt(i, dummy.matrix);
+
+        if (typeof crownInst.setColorAt === "function") {
+          crownInst.setColorAt(i, palette[i % palette.length]);
+        }
+      }
+      trunkInst.instanceMatrix.needsUpdate = true;
+      crownInst.instanceMatrix.needsUpdate = true;
+      if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+
+      this.treeTrunkInst = trunkInst;
+      this.treeCrownInst = crownInst;
+      this.groups.trees.add(trunkInst, crownInst);
+    }
+
+    updateDxfTreesElevation() {
+      if (!this.treeTrunkInst || !this.treeCrownInst || !this.treeData.length) return;
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < this.treeData.length; i++) {
+        const [x, z, h, r] = this.treeData[i];
+        const y = this.getTerrainY(x, z);
+        const trunkH = Math.max(1.4, h * 0.44);
+        const crownR = Math.max(1.4, r * 0.82);
+
+        dummy.position.set(x, y + trunkH * 0.5, z);
+        dummy.scale.set(1, trunkH, 1);
+        dummy.rotation.set(0, (i * 1.37) % (Math.PI * 2), 0);
+        dummy.updateMatrix();
+        this.treeTrunkInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(x, y + trunkH + crownR * 0.62, z);
+        dummy.scale.set(crownR, crownR * 0.88, crownR);
+        dummy.updateMatrix();
+        this.treeCrownInst.setMatrixAt(i, dummy.matrix);
+      }
+      this.treeTrunkInst.instanceMatrix.needsUpdate = true;
+      this.treeCrownInst.instanceMatrix.needsUpdate = true;
     }
 
     buildRoadRibbon(points, width, yLift, colorHex, opacity = 1.0) {

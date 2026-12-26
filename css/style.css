@@ -31,6 +31,22 @@ html, body {
   background: #0b1120;
   color: var(--text-primary);
   user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.offline-banner {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: rgba(180, 83, 9, 0.94);
+  color: #fef3c7;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: var(--shadow-lg);
 }
 
 .visually-hidden {
@@ -61,9 +77,9 @@ html, body {
 /* Top HUD Header */
 .hud-header {
   position: fixed;
-  top: 14px;
-  left: 14px;
-  right: 14px;
+  top: calc(14px + env(safe-area-inset-top));
+  left: calc(14px + env(safe-area-inset-left));
+  right: calc(14px + env(safe-area-inset-right));
   z-index: 20;
   display: flex;
   align-items: center;
@@ -213,11 +229,11 @@ html, body {
 /* Left Sidebar */
 .sidebar {
   position: fixed;
-  top: 78px;
-  left: 14px;
-  bottom: 76px;
+  top: calc(78px + env(safe-area-inset-top));
+  left: calc(14px + env(safe-area-inset-left));
+  bottom: calc(76px + env(safe-area-inset-bottom));
   width: 356px;
-  max-width: calc(100% - 28px);
+  max-width: calc(100% - 28px - env(safe-area-inset-left) - env(safe-area-inset-right));
   z-index: 20;
   background: var(--bg-glass);
   backdrop-filter: blur(16px);
@@ -298,7 +314,7 @@ html, body {
   border: 1px solid var(--border-glass);
   background: rgba(2, 6, 23, 0.55);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 16px;
   margin-bottom: 10px;
 }
 
@@ -394,7 +410,7 @@ html, body {
   border: 1px solid var(--border-glass);
   background: rgba(2, 6, 23, 0.72);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 16px;
 }
 
 .primary-btn {
@@ -505,7 +521,7 @@ html, body {
 /* Bottom Navigation Mode Bar */
 .bottom-bar {
   position: fixed;
-  bottom: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 20;
@@ -833,13 +849,25 @@ dialog.map-dialog img {
 }
 
 @media (max-width: 780px) {
-  .hud-header { top: 10px; left: 10px; right: 10px; gap: 8px; }
+  .hud-header {
+    top: calc(10px + env(safe-area-inset-top));
+    left: calc(10px + env(safe-area-inset-left));
+    right: calc(10px + env(safe-area-inset-right));
+    gap: 8px;
+  }
   .brand-card { padding: 8px 12px; gap: 9px; }
   .brand-logo { width: 34px; height: 34px; font-size: 15px; }
   .brand-title h1 { font-size: 13.5px; }
   .brand-title p { display: none; }
-  .icon-btn { padding: 7px 10px; font-size: 12px; }
-  .sidebar { top: 68px; left: 10px; width: min(296px, calc(100% - 20px)); bottom: 96px; }
+  .icon-btn { padding: 7px 10px; font-size: 12px; min-height: 44px; }
+  .mode-btn { min-height: 38px; }
+  .sidebar {
+    top: calc(68px + env(safe-area-inset-top));
+    left: calc(10px + env(safe-area-inset-left));
+    width: min(296px, calc(100% - 20px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
   .minimap-box { display: none; }
-  .dpad-overlay { left: 10px; }
+  .dpad-overlay { left: calc(10px + env(safe-area-inset-left)); bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .dpad-btn { width: 44px; height: 44px; }
 }
