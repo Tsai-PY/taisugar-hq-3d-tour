@@ -1,5 +1,5 @@
 /* Taiwan Sugar HQ 3D Tour — Service Worker (Offline App Shell Cache) */
-const CACHE_NAME = "taisugar-hq-3d-v3";
+const CACHE_NAME = "taisugar-hq-3d-v4";
 const APP_SHELL = [
   "./",
   "./index.html",
